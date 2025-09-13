@@ -1,4 +1,27 @@
+'use client'
 import { useState } from "react";
+import { Filter } from 'bad-words';
+
+import { Editor } from "@tinymce/tinymce-react";
+class CustomFilter extends Filter {
+  constructor() {
+    super();
+
+    // Add extra sensitive words here
+    this.addWords(
+      "suicide",
+    );
+  }
+
+  // Override the default replaceWord
+  replaceWord(word: string) {
+    // Keep first character, replace rest with *
+    if (word.length > 1) {
+      return word[0] + "*".repeat(word.length - 1);
+    }
+    return "*";
+  }
+}
 
 interface PostFormData {
   title: string;
@@ -16,6 +39,8 @@ interface PostFormData {
 }
 
 export default function Feedpublisher() {
+  const filter = new CustomFilter();
+  const [selectedFeed, setSelectedFeed] = useState("MSN News");
   const [formData, setFormData] = useState<PostFormData>({
     title: "",
     abstract: "",
@@ -37,34 +62,72 @@ export default function Feedpublisher() {
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
   ) => {
     const { name, value } = e.target;
-    setFormData({ ...formData, [name]: value });
-    
+
+    const newValue = filter.clean(value);
+
+    setFormData({ ...formData, [name]: newValue });
+    if (errors[name]) {
+      setErrors((prev) => {
+        const newErrors = { ...prev };
+        delete newErrors[name];
+        return newErrors;
+      });
+    }
   };
 
   const validate = () => {
-    let newErrors: Record<string, string> = {};
+    const newErrors: Record<string, string> = {};
 
-    if (!formData.title) newErrors.title = "Title is required";
-    if (formData.body.length < 100)
+    // Title
+    if (!formData.title.trim()) {
+      newErrors.title = "Title is required";
+    }
+
+    // Image URL
+    if (!formData.imageUrl?.trim()) {
+      newErrors.imageUrl = "Image URL is required";
+    } else if (!/^https?:\/\/.+/.test(formData.imageUrl)) {
+      newErrors.imageUrl = "Image URL must be a valid URL";
+    }
+
+    // Promo Image URL
+    if (!formData.promoImage?.trim()) {
+      newErrors.promoImage = "Promo image URL is required";
+    } else if (!/^https?:\/\/.+/.test(formData.promoImage)) {
+      newErrors.promoImage = "Promo image URL must be a valid URL";
+    }
+
+
+
+    // Language
+    if (!formData.language.trim()) {
+      newErrors.language = "Language is required";
+    }
+
+    // Publish Date
+    if (!formData.publishDate.trim()) {
+      newErrors.publishDate = "Publish Date is required";
+    } else {
+      const selectedDate = new Date(formData.publishDate);
+      const now = new Date();
+      const oneYearLater = new Date();
+      oneYearLater.setFullYear(now.getFullYear() + 1);
+
+      if (selectedDate > oneYearLater) {
+        newErrors.publishDate = "Publish Date cannot be more than 1 year from today";
+      }
+    }
+
+    // Body
+    if (!formData.body.trim()) {
+      newErrors.body = "Body is required";
+    } else if (formData.body.length < 100) {
       newErrors.body = "Body must have at least 100 characters";
-    if (formData.documentSize > 524 * 1024)
-      newErrors.documentSize = "File size may not exceed 524 KB";
-    if (formData.documentChars > 500000)
-      newErrors.documentChars = "Character count may not exceed 500,000";
-    if (formData.classifierChars < 200)
-      newErrors.classifierChars =
-        "Classifier must have at least 200 characters";
-    if (formData.articleBodyChars < 450)
-      newErrors.articleBodyChars =
-        "Article body must have at least 450 characters";
-    if (!formData.promoImage || !/^https?:\/\//.test(formData.promoImage))
-      newErrors.promoImage = "Promo image URL required";
-    if (!formData.canonicalUrl || !/^https?:\/\//.test(formData.canonicalUrl))
-      newErrors.canonicalUrl = "Canonical URL must be valid";
-    if (!formData.language) newErrors.language = "Language is required";
+    }
 
     return newErrors;
   };
+
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,173 +136,214 @@ export default function Feedpublisher() {
       setErrors(validationErrors);
     } else {
       setErrors({});
-      console.log("Form Submitted", formData);
+      console.log("Form Submitted", { type: selectedFeed, ...formData });
     }
   };
 
+
   return (
-    <div className="max-w-2xl mx-auto p-6 bg-white rounded-2xl shadow-md">
-      <h1 className="text-2xl font-bold mb-4">Post Validation Form</h1>
-      <form onSubmit={handleSubmit} className="grid gap-4">
-        <div>
-          <label className="block">Title</label>
-          <input
-            name="title"
-            value={formData.title}
-            onChange={handleChange}
-            className="w-full border p-2 rounded"
-          />
-          {errors.title && <p className="text-red-500">{errors.title}</p>}
+    <div className="p-[20px]">
+      <div className="max-w-5xl mx-auto p-8 bg-white rounded-2xl shadow-lg border border-gray-100">
+        <h1 className="text-3xl font-semibold text-gray-800 mb-8 text-center">
+          Post Validation Form for {selectedFeed}
+        </h1>
+        <div className="mb-[10px]">
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Select Feed <span className="text-red-500">*</span>
+          </label>
+          <select
+            name="feed"
+            value={selectedFeed}
+            onChange={(e) => {
+              setSelectedFeed(e.target.value);
+            }}
+            className="w-full border border-gray-300 rounded-lg p-3 bg-white shadow-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+          >
+            <option value="MSN News">MSN Feed</option>
+            <option value="Google News">Google News</option>
+            <option value="Yahoo News">Yahoo News</option>
+          </select>
         </div>
+        <form onSubmit={handleSubmit} className="space-y-8">
+          {/* 2-column grid for shorter fields */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Title <span className="text-red-500">*</span>
+              </label>
+              <input
+                name="title"
+                value={formData.title}
+                onChange={handleChange}
+                className="w-full border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                placeholder="Enter post title"
+                required
+              />
+              {errors.title && <p className="text-red-500 text-sm mt-1">{errors.title}</p>}
+            </div>
 
-        <div>
-          <label className="block">Abstract</label>
-          <textarea
-            name="abstract"
-            value={formData.abstract}
-            onChange={handleChange}
-            className="w-full border p-2 rounded"
-          />
-        </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Image URL <span className="text-red-500">*</span>
+              </label>
+              <input
+                name="imageUrl"
+                value={formData.imageUrl}
+                onChange={handleChange}
+                className="w-full border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                placeholder="https://example.com/image.jpg"
+                required
+              />
+              {errors.imageUrl && <p className="text-red-500 text-sm mt-1">{errors.imageUrl}</p>}
+            </div>
 
-        <div>
-          <label className="block">Body</label>
-          <textarea
-            name="body"
-            value={formData.body}
-            onChange={handleChange}
-            className="w-full border p-2 rounded min-h-[120px]"
-          />
-          {errors.body && <p className="text-red-500">{errors.body}</p>}
-        </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Promo Image URL
+              </label>
+              <input
+                name="promoImage"
+                value={formData.promoImage}
+                onChange={handleChange}
+                className="w-full border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                placeholder="https://example.com/promo.jpg"
+              />
+              {errors.promoImage && <p className="text-red-500 text-sm mt-1">{errors.promoImage}</p>}
+            </div>
 
-        <div className="grid grid-cols-2 gap-4">
+
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Language <span className="text-red-500">*</span>
+              </label>
+              <input
+                name="language"
+                value={formData.language}
+                onChange={handleChange}
+                className="w-full border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                placeholder="en / fr / hi"
+                required
+              />
+              {errors.language && <p className="text-red-500 text-sm mt-1">{errors.language}</p>}
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Publish Date <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="date"
+                name="publishDate"
+                value={formData.publishDate}
+                onChange={handleChange}
+                className="w-full border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                required
+              />
+              {errors.publishDate && <p className="text-red-500 text-sm mt-1">{errors.publishDate}</p>}
+            </div>
+          </div>
+
+          {/* Full-width fields */}
           <div>
-            <label>Document Size (bytes)</label>
-            <input
-              type="number"
-              name="documentSize"
-              value={formData.documentSize}
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Abstract
+            </label>
+            <textarea
+              name="abstract"
+              value={formData.abstract}
               onChange={handleChange}
-              className="w-full border p-2 rounded"
+              className="w-full border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none min-h-[100px]"
+              placeholder="Enter a short abstract"
             />
-            {errors.documentSize && (
-              <p className="text-red-500">{errors.documentSize}</p>
-            )}
           </div>
 
           <div>
-            <label>Document Characters</label>
-            <input
-              type="number"
-              name="documentChars"
-              value={formData.documentChars}
-              onChange={handleChange}
-              className="w-full border p-2 rounded"
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Body <span className="text-red-500">*</span>
+            </label>
+            
+            <Editor
+              apiKey="7l9kck1lexp2mjlw996tcjvq3r265knp53dnepscfituq94x"
+              value={formData.body}
+              onEditorChange={(content) => {
+                const newValue = filter.clean(content);
+
+                setFormData((prev) => ({
+                  ...prev,
+                  body: newValue,
+                }));
+
+                // remove error for body if exists
+                if (errors.body) {
+                  setErrors((prev) => {
+                    const newErrors = { ...prev };
+                    delete newErrors.body;
+                    return newErrors;
+                  });
+                }
+              }}
+              init={{
+                height: 300,
+                menubar: false,
+                plugins: [
+                  "anchor",
+                  "autolink",
+                  "charmap",
+                  "codesample",
+                  "emoticons",
+                  "link",
+                  "lists",
+                  "media",
+                  "searchreplace",
+                  "table",
+                  "visualblocks",
+                  "wordcount",
+                  "checklist",
+                  "mediaembed",
+                  "casechange",
+                  "formatpainter",
+                  "pageembed",
+                  "a11ychecker",
+                  "tinymcespellchecker",
+                  "permanentpen",
+                  "powerpaste",
+                  "advtable",
+                  "advcode",
+                  "advtemplate",
+                  "mentions",
+                  "tinycomments",
+                  "tableofcontents",
+                  "footnotes",
+                  "mergetags",
+                  "autocorrect",
+                  "typography",
+                  "inlinecss",
+                  "markdown",
+                  "importword",
+                  "exportword",
+                  "exportpdf",
+                ],
+                toolbar:
+                  "undo redo | blocks fontfamily fontsize | bold italic underline strikethrough | link media table | align lineheight | checklist numlist bullist indent outdent | emoticons charmap | removeformat",
+                tinycomments_mode: "embedded",
+                tinycomments_author: "Author name",
+              }}
             />
-            {errors.documentChars && (
-              <p className="text-red-500">{errors.documentChars}</p>
-            )}
+            {errors.body && <p className="text-red-500 text-sm mt-1">{errors.body}</p>}
           </div>
-        </div>
 
-        <div>
-          <label>Classifier Characters</label>
-          <input
-            type="number"
-            name="classifierChars"
-            value={formData.classifierChars}
-            onChange={handleChange}
-            className="w-full border p-2 rounded"
-          />
-          {errors.classifierChars && (
-            <p className="text-red-500">{errors.classifierChars}</p>
-          )}
-        </div>
 
-        <div>
-          <label>Article Body Characters</label>
-          <input
-            type="number"
-            name="articleBodyChars"
-            value={formData.articleBodyChars}
-            onChange={handleChange}
-            className="w-full border p-2 rounded"
-          />
-          {errors.articleBodyChars && (
-            <p className="text-red-500">{errors.articleBodyChars}</p>
-          )}
-        </div>
-
-        <div>
-          <label>Image URL</label>
-          <input
-            name="imageUrl"
-            value={formData.imageUrl}
-            onChange={handleChange}
-            className="w-full border p-2 rounded"
-          />
-          {errors.imageUrl && <p className="text-red-500">{errors.imageUrl}</p>}
-        </div>
-
-        <div>
-          <label>Promo Image URL</label>
-          <input
-            name="promoImage"
-            value={formData.promoImage}
-            onChange={handleChange}
-            className="w-full border p-2 rounded"
-          />
-          {errors.promoImage && (
-            <p className="text-red-500">{errors.promoImage}</p>
-          )}
-        </div>
-
-        <div>
-          <label>Canonical URL</label>
-          <input
-            name="canonicalUrl"
-            value={formData.canonicalUrl}
-            onChange={handleChange}
-            className="w-full border p-2 rounded"
-          />
-          {errors.canonicalUrl && (
-            <p className="text-red-500">{errors.canonicalUrl}</p>
-          )}
-        </div>
-
-        <div>
-          <label>Language</label>
-          <input
-            name="language"
-            value={formData.language}
-            onChange={handleChange}
-            className="w-full border p-2 rounded"
-          />
-          {errors.language && <p className="text-red-500">{errors.language}</p>}
-        </div>
-
-        <div>
-          <label>Publish Date</label>
-          <input
-            type="date"
-            name="publishDate"
-            value={formData.publishDate}
-            onChange={handleChange}
-            className="w-full border p-2 rounded"
-          />
-          {errors.publishDate && (
-            <p className="text-red-500">{errors.publishDate}</p>
-          )}
-        </div>
-
-        <button
-          type="submit"
-          className="bg-blue-600 text-white p-2 rounded hover:bg-blue-700"
-        >
-          Submit
-        </button>
-      </form>
+          <div className="text-center">
+            <button
+              type="submit"
+              className="bg-blue-600 text-white px-6 py-3 rounded-lg shadow-md hover:bg-blue-700 transition-colors"
+            >
+              Submit Post
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }
